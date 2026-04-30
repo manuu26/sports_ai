@@ -1,0 +1,9 @@
+# Cloud Run Deployment Configuration
+runtime: nodejs20
+
+env: standard
+
+env_variables:
+  NODE_ENV: "production"
+  FRONTEND_PROD_URL: "https://sports-ai27.web.app"
+  # Add other production env variables in Cloud Run console

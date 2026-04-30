@@ -1,0 +1,85 @@
+
+> sports_ai@0.1.0 dev
+> next dev
+
+▲ Next.js 16.2.4 (Turbopack)
+- Local:         http://localhost:3000
+- Network:       http://172.23.222.224:3000
+- Environments: .env.local
+✓ Ready in 1541ms
+Creating turbopack project { dir: 'D:\\sports_ai', testMode: true }
+
+ GET /dashboard 200 in 1192ms (next.js: 427ms, application-code: 766ms)
+ GET /login 200 in 224ms (next.js: 80ms, application-code: 144ms)
+ GET /login 200 in 252ms (next.js: 16ms, application-code: 237ms)
+ GET /dashboard 200 in 87ms (next.js: 17ms, application-code: 70ms)
+ GET / 200 in 155ms (next.js: 92ms, application-code: 63ms)
+ GET /login?role=athlete 200 in 72ms (next.js: 11ms, application-code: 61ms)
+ GET /dashboard 200 in 417ms (next.js: 11ms, application-code: 406ms)
+ GET /dashboard 200 in 257ms (next.js: 24ms, application-code: 233ms)
+ GET /dashboard 200 in 260ms (next.js: 140ms, application-code: 120ms)
+✓ Compiled in 1917ms
+✓ Compiled in 544ms
+ GET /dashboard 200 in 736ms (next.js: 221ms, application-code: 515ms)
+ GET /dashboard 200 in 407ms (next.js: 12ms, application-code: 395ms)
+ GET /dashboard 200 in 521ms (next.js: 13ms, application-code: 508ms)
+ GET /dashboard 200 in 524ms (next.js: 89ms, application-code: 434ms)
+ GET /dashboard 200 in 528ms (next.js: 155ms, application-code: 373ms)
+ GET /dashboard 200 in 531ms (next.js: 226ms, application-code: 306ms)
+ GET /dashboard 200 in 622ms (next.js: 16ms, application-code: 606ms)
+ GET /dashboard 200 in 535ms (next.js: 19ms, application-code: 516ms)
+ GET /dashboard 200 in 610ms (next.js: 21ms, application-code: 589ms)
+ GET /dashboard 200 in 612ms (next.js: 83ms, application-code: 529ms)
+ GET /dashboard 200 in 611ms (next.js: 146ms, application-code: 465ms)
+ GET /dashboard 200 in 612ms (next.js: 285ms, application-code: 328ms)
+ GET /dashboard 200 in 536ms (next.js: 25ms, application-code: 511ms)
+ GET /dashboard 200 in 527ms (next.js: 153ms, application-code: 374ms)
+ GET /dashboard 200 in 428ms (next.js: 16ms, application-code: 412ms)
+ GET /dashboard 200 in 429ms (next.js: 83ms, application-code: 346ms)
+ GET /dashboard 200 in 430ms (next.js: 140ms, application-code: 289ms)
+ GET /dashboard 200 in 437ms (next.js: 196ms, application-code: 242ms)
+ GET /dashboard 200 in 269ms (next.js: 75ms, application-code: 194ms)
+ GET /dashboard 200 in 275ms (next.js: 13ms, application-code: 262ms)
+ GET /dashboard 200 in 134ms (next.js: 61ms, application-code: 73ms)
+ GET /dashboard 200 in 138ms (next.js: 11ms, application-code: 128ms)
+✓ Compiled in 808ms
+○ Compiling /upload ...
+ GET /upload 200 in 3.8s (next.js: 3.3s, application-code: 523ms)
+ GET /dashboard 200 in 817ms (next.js: 223ms, application-code: 593ms)
+ GET /dashboard 200 in 166ms (next.js: 13ms, application-code: 153ms)
+ GET /login 200 in 133ms (next.js: 64ms, application-code: 70ms)
+ GET /dashboard 200 in 66ms (next.js: 12ms, application-code: 55ms)
+ GET /upload 200 in 100ms (next.js: 46ms, application-code: 54ms)
+ GET /profile 404 in 189ms (next.js: 125ms, application-code: 63ms)
+ GET /profile 404 in 142ms (next.js: 14ms, application-code: 128ms)
+ GET /dashboard 200 in 101ms (next.js: 22ms, application-code: 80ms)
+ GET /upload 200 in 62ms (next.js: 9ms, application-code: 53ms)
+ GET / 200 in 129ms (next.js: 65ms, application-code: 64ms)
+ GET /contact 200 in 178ms (next.js: 110ms, application-code: 68ms)
+ GET /dashboard 200 in 61ms (next.js: 9ms, application-code: 52ms)
+ GET /contact 200 in 58ms (next.js: 9ms, application-code: 49ms)
+✓ Compiled in 1399ms
+ GET /contact 200 in 1156ms (next.js: 414ms, application-code: 742ms)
+ GET /contact 200 in 321ms (next.js: 12ms, application-code: 310ms)
+ GET /community 200 in 1020ms (next.js: 349ms, application-code: 672ms)
+ GET /contact 200 in 123ms (next.js: 55ms, application-code: 68ms)
+✓ Compiled in 1484ms
+○ Compiling middleware ...
+✓ Compiled in 128.4s
+ GET / 200 in 1787ms (next.js: 477ms, proxy.ts: 363ms, application-code: 947ms)
+ GET / 200 in 379ms (next.js: 12ms, proxy.ts: 11ms, application-code: 356ms)
+ GET / 200 in 1628ms (next.js: 282ms, proxy.ts: 153ms, application-code: 1193ms)
+ GET / 200 in 322ms (next.js: 14ms, proxy.ts: 11ms, application-code: 298ms)
+ GET /community 200 in 4.0s (next.js: 2.8s, proxy.ts: 15ms, application-code: 1162ms)
+ GET / 200 in 1546ms (next.js: 617ms, proxy.ts: 8ms, application-code: 920ms)
+ GET / 200 in 292ms (next.js: 24ms, proxy.ts: 16ms, application-code: 253ms)
+ GET / 200 in 3.8s (next.js: 84ms, proxy.ts: 26ms, application-code: 3.7s)
+ GET /contact 200 in 3.9s (next.js: 783ms, proxy.ts: 32ms, application-code: 3.1s)
+ GET /about 200 in 3.2s (next.js: 277ms, proxy.ts: 1210ms, application-code: 1721ms)
+ GET /features 200 in 2.0s (next.js: 420ms, proxy.ts: 38ms, application-code: 1564ms)
+ GET /login?redirect=%2Fdashboard 200 in 5.6s (next.js: 2.3s, proxy.ts: 182ms, application-code: 3.1s)
+ GET /login?redirect=%2Fupload 200 in 5.4s (next.js: 3.3s, proxy.ts: 19ms, application-code: 2.1s)
+ GET /login 200 in 5.5s (next.js: 4.3s, proxy.ts: 94ms, application-code: 1102ms)
+ GET /community 200 in 650ms (next.js: 23ms, proxy.ts: 11ms, application-code: 616ms)
+ GET /community 200 in 462ms (next.js: 26ms, proxy.ts: 33ms, application-code: 403ms)
+[?25h

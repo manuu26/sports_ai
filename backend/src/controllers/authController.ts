@@ -1,0 +1,102 @@
+import { Response } from 'express';
+import { validationResult } from 'express-validator';
+import User from '../models/User.js';
+import { hashPassword, comparePassword } from '../utils/password.js';
+import { generateToken } from '../utils/jwt.js';
+import { AuthRequest } from '../middleware/auth.js';
+
+export const register = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+      res.status(400).json({ success: false, errors: errors.array() });
+      return;
+    }
+
+    const { name, email, password, phone, sports, location, role } = req.body;
+
+    const existingUser = await User.findOne({ email });
+    if (existingUser) {
+      res.status(409).json({ success: false, message: 'Email already registered' });
+      return;
+    }
+
+    const hashedPassword = await hashPassword(password);
+
+    const user = new User({
+      name,
+      email,
+      password: hashedPassword,
+      phone,
+      sports: sports || [],
+      location,
+      role,
+      isVerified: false,
+    });
+
+    await user.save();
+
+    const token = generateToken(user._id.toString());
+
+    res.status(201).json({
+      success: true,
+      message: 'User registered successfully',
+      token,
+      user: {
+        id: user._id,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+      },
+    });
+  } catch (error) {
+    console.error('Register error:', error);
+    res.status(500).json({ success: false, message: 'Registration failed' });
+  }
+};
+
+export const login = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const { email, password } = req.body;
+
+    if (!email || !password) {
+      res.status(400).json({ success: false, message: 'Email and password required' });
+      return;
+    }
+
+    const user = await User.findOne({ email });
+    if (!user || !user.password) {
+      res.status(401).json({ success: false, message: 'Invalid credentials' });
+      return;
+    }
+
+    const isPasswordValid = await comparePassword(password, user.password);
+    if (!isPasswordValid) {
+      res.status(401).json({ success: false, message: 'Invalid credentials' });
+      return;
+    }
+
+    const token = generateToken(user._id.toString());
+
+    res.status(200).json({
+      success: true,
+      message: 'Login successful',
+      token,
+      user: {
+        id: user._id,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+        profilePicture: user.profilePicture,
+      },
+    });
+  } catch (error) {
+    console.error('Login error:', error);
+    res.status(500).json({ success: false, message: 'Login failed' });
+  }
+};
+
+export const logout = async (_req: AuthRequest, res: Response): Promise<void> => {
+  // JWT tokens are stateless, so just return success
+  res.status(200).json({ success: true, message: 'Logout successful' });
+};
