@@ -1,8 +1,14 @@
 'use client';
 
-import { Mail, Phone, MapPin, Send } from 'lucide-react';
+import { Loader2, Mail, Phone, MapPin, Send } from 'lucide-react';
 import Button from '@/components/Button';
 import { useState } from 'react';
+
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000';
+const CONTACT_EMAIL: string = 'sports.ai.mys@gmail.com';
+const CONTACT_PHONE: string = '7483012480';
+const CONTACT_LOCATION: string = 'Mysore, Karnataka';
+const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export default function Contact() {
   const [formData, setFormData] = useState({
@@ -11,33 +17,84 @@ export default function Contact() {
     subject: '',
     message: '',
   });
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [statusType, setStatusType] = useState<'success' | 'error' | null>(null);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    // Handle form submission
-    console.log(formData);
-    // Reset form
-    setFormData({ name: '', email: '', subject: '', message: '' });
+    const nextFormData = {
+      name: formData.name.trim(),
+      email: formData.email.trim(),
+      subject: formData.subject.trim(),
+      message: formData.message.trim(),
+    };
+    if (nextFormData.name.length < 2) {
+      setStatusType('error');
+      setStatusMessage('Enter your full name.');
+      return;
+    }
+    if (!emailPattern.test(nextFormData.email)) {
+      setStatusType('error');
+      setStatusMessage('Enter a valid email address.');
+      return;
+    }
+    if (nextFormData.subject.length < 3) {
+      setStatusType('error');
+      setStatusMessage('Enter a subject with at least 3 characters.');
+      return;
+    }
+    if (nextFormData.message.length < 10) {
+      setStatusType('error');
+      setStatusMessage('Enter a message with at least 10 characters.');
+      return;
+    }
+
+    setIsSubmitting(true);
+    setStatusMessage(null);
+    setStatusType(null);
+
+    try {
+      const response = await fetch(`${API_BASE}/api/contact`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(nextFormData),
+      });
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || 'Failed to send message');
+      }
+
+      setStatusType('success');
+      setStatusMessage('Message sent successfully. We will get back to you soon.');
+      setFormData({ name: '', email: '', subject: '', message: '' });
+    } catch (error) {
+      setStatusType('error');
+      setStatusMessage(error instanceof Error ? error.message : 'Failed to send message');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const contactInfo = [
     {
       icon: <Mail className="w-6 h-6" />,
       title: 'Email',
-      value: 'support@sportsai.com',
-      link: 'mailto:support@sportsai.com',
+      value: CONTACT_EMAIL || 'Official email coming soon',
+      link: CONTACT_EMAIL ? `mailto:${CONTACT_EMAIL}` : '#',
     },
     {
       icon: <Phone className="w-6 h-6" />,
       title: 'Phone',
-      value: '+91 (0) XXXX-XXXX',
-      link: 'tel:+911234567890',
+      value: CONTACT_PHONE || 'Official phone number coming soon',
+      link: CONTACT_PHONE ? `tel:${CONTACT_PHONE.replace(/\s/g, '')}` : '#',
     },
     {
       icon: <MapPin className="w-6 h-6" />,
       title: 'Location',
-      value: 'India',
-      link: '#',
+      value: CONTACT_LOCATION || 'Official address coming soon',
+      link: CONTACT_LOCATION ? `https://maps.google.com/?q=${encodeURIComponent(CONTACT_LOCATION)}` : '#',
     },
   ];
 
@@ -47,10 +104,10 @@ export default function Contact() {
       <section className="bg-gradient-to-br from-blue-50 via-white to-indigo-50 py-20">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
           <h1 className="text-5xl md:text-6xl font-bold text-gray-900 mb-6">
-            Get in Touch
+            Contact SportsAI
           </h1>
           <p className="text-xl text-gray-600 max-w-3xl mx-auto">
-            Have questions? We&apos;d love to hear from you. Contact our team anytime.
+            Questions about AI analysis, athlete profiles, uploads, or partnerships? Our team is ready to help.
           </p>
         </div>
       </section>
@@ -62,8 +119,23 @@ export default function Contact() {
             {/* Contact Form */}
             <div>
               <h2 className="text-3xl font-bold text-gray-900 mb-8">Send us a Message</h2>
+              <p className="text-gray-600 mb-6">
+                Send a quick note here and it will be delivered to our SportsAI email inbox.
+              </p>
 
               <form onSubmit={handleSubmit} className="space-y-6">
+                {statusMessage && (
+                  <div
+                    className={`rounded-lg border px-4 py-3 text-sm ${
+                      statusType === 'success'
+                        ? 'border-green-200 bg-green-50 text-green-800'
+                        : 'border-red-200 bg-red-50 text-red-800'
+                    }`}
+                  >
+                    {statusMessage}
+                  </div>
+                )}
+
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-2">
                     Full Name
@@ -77,6 +149,9 @@ export default function Contact() {
                     className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-600 focus:border-transparent outline-none transition"
                     placeholder="Your name"
                     required
+                    minLength={2}
+                    maxLength={80}
+                    disabled={isSubmitting}
                   />
                 </div>
 
@@ -93,6 +168,8 @@ export default function Contact() {
                     className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-600 focus:border-transparent outline-none transition"
                     placeholder="your@email.com"
                     required
+                    maxLength={120}
+                    disabled={isSubmitting}
                   />
                 </div>
 
@@ -109,6 +186,9 @@ export default function Contact() {
                     className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-600 focus:border-transparent outline-none transition"
                     placeholder="How can we help?"
                     required
+                    minLength={3}
+                    maxLength={120}
+                    disabled={isSubmitting}
                   />
                 </div>
 
@@ -125,12 +205,15 @@ export default function Contact() {
                     rows={6}
                     placeholder="Your message..."
                     required
+                    minLength={10}
+                    maxLength={1000}
+                    disabled={isSubmitting}
                   ></textarea>
                 </div>
 
-                <Button type="submit" size="lg" variant="primary">
-                  <Send size={20} />
-                  Send Message
+                <Button type="submit" size="lg" variant="primary" disabled={isSubmitting}>
+                  {isSubmitting ? <Loader2 size={20} className="animate-spin" /> : <Send size={20} />}
+                  {isSubmitting ? 'Sending...' : 'Send Message'}
                 </Button>
               </form>
             </div>
@@ -138,7 +221,7 @@ export default function Contact() {
             {/* Contact Info */}
             <div>
               <h2 className="text-3xl font-bold text-gray-900 mb-8">
-                Contact Information
+                Our Information
               </h2>
 
               <div className="space-y-8 mb-12">
@@ -162,8 +245,10 @@ export default function Contact() {
               </div>
 
               <div className="bg-gradient-to-br from-blue-600 to-indigo-600 p-8 rounded-xl text-white">
-                <h3 className="text-xl font-semibold mb-4">Business Hours</h3>
+                <h3 className="text-xl font-semibold mb-4">SportsAI Support</h3>
                 <div className="space-y-2 text-blue-100">
+                  <p>Company: SportsAI</p>
+                  <p>Focus: AI-powered sports talent assessment and performance analysis</p>
                   <p>Monday - Friday: 9:00 AM - 6:00 PM IST</p>
                   <p>Saturday: 10:00 AM - 4:00 PM IST</p>
                   <p>Sunday: Closed</p>

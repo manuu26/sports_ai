@@ -3,14 +3,20 @@ import { FilterQuery, Types } from 'mongoose';
 import CommunityPost, { ICommunityPost } from '../models/CommunityPost.js';
 import Comment from '../models/Comment.js';
 import User from '../models/User.js';
+import Activity from '../models/Activity.js';
 import { AuthRequest } from '../middleware/auth.js';
+import { createNotification } from '../notificationService.js';
 
 export const createPost = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { content, sport, image } = req.body;
+    const trimmedContent = typeof content === 'string' ? content.trim() : '';
 
-    if (!content) {
-      res.status(400).json({ success: false, message: 'Content is required' });
+    if (trimmedContent.length < 3 || trimmedContent.length > 500) {
+      res.status(400).json({
+        success: false,
+        message: 'Post content must be 3-500 characters',
+      });
       return;
     }
 
@@ -24,7 +30,7 @@ export const createPost = async (req: AuthRequest, res: Response): Promise<void>
       userId: req.userId,
       userName: user.name,
       userProfilePicture: user.profilePicture,
-      content,
+      content: trimmedContent,
       sport,
       image,
     });
@@ -157,9 +163,13 @@ export const addComment = async (req: AuthRequest, res: Response): Promise<void>
   try {
     const { postId } = req.params;
     const { content } = req.body;
+    const trimmedContent = typeof content === 'string' ? content.trim() : '';
 
-    if (!content) {
-      res.status(400).json({ success: false, message: 'Comment content is required' });
+    if (trimmedContent.length < 1 || trimmedContent.length > 500) {
+      res.status(400).json({
+        success: false,
+        message: 'Comment content must be 1-500 characters',
+      });
       return;
     }
 
@@ -179,13 +189,37 @@ export const addComment = async (req: AuthRequest, res: Response): Promise<void>
       userId: req.userId,
       userName: user.name,
       userProfilePicture: user.profilePicture,
-      content,
+      content: trimmedContent,
       postId,
     });
 
     await comment.save();
     post.comments.push(comment._id);
     await post.save();
+
+    // Log activity
+    await Activity.create({
+      userId: req.userId,
+      actionType: 'comment',
+      actionData: {
+        commentId: comment._id,
+        description: 'Commented on a post',
+      },
+    });
+
+    if (post.userId.toString() !== req.userId) {
+      await createNotification({
+        userId: post.userId.toString(),
+        type: 'comment',
+        title: 'New Comment',
+        message: `${user.name} commented on your community post`,
+        data: {
+          userId: req.userId,
+          link: `${process.env.FRONTEND_URL || 'http://localhost:3000'}/community`,
+        },
+        sendEmail: true,
+      });
+    }
 
     res.status(201).json({
       success: true,

@@ -96,12 +96,12 @@ After deployment, you'll get a URL like: `https://sports-ai-backend.onrender.com
 5. Add Environment Variables:
 ```
 NEXT_PUBLIC_API_URL=https://sports-ai-backend.onrender.com
-NEXT_PUBLIC_FIREBASE_API_KEY=AIzaSyBqHz_lTk_eJ9KNgVtdNBuSaRE7Pk4uxEU
-NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=sportsai-6f9ea.firebaseapp.com
-NEXT_PUBLIC_FIREBASE_PROJECT_ID=sportsai-6f9ea
-NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET=sportsai-6f9ea.firebasestorage.app
-NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=1014777124680
-NEXT_PUBLIC_FIREBASE_APP_ID=1:1014777124680:web:92dbec612f10bf014fc57d
+NEXT_PUBLIC_FIREBASE_API_KEY=your_firebase_web_api_key
+NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=your-project.firebaseapp.com
+NEXT_PUBLIC_FIREBASE_PROJECT_ID=your-project-id
+NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET=your-project.firebasestorage.app
+NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=your_sender_id
+NEXT_PUBLIC_FIREBASE_APP_ID=your_firebase_app_id
 ```
 
 6. Click "Deploy"
@@ -223,12 +223,12 @@ FRONTEND_PROD_URL=https://your-app.vercel.app
 ### Frontend (.env.local for Vercel)
 ```
 NEXT_PUBLIC_API_URL=https://sports-ai-backend.onrender.com
-NEXT_PUBLIC_FIREBASE_API_KEY=AIzaSyBqHz_lTk_eJ9KNgVtdNBuSaRE7Pk4uxEU
-NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=sportsai-6f9ea.firebaseapp.com
-NEXT_PUBLIC_FIREBASE_PROJECT_ID=sportsai-6f9ea
-NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET=sportsai-6f9ea.firebasestorage.app
-NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=1014777124680
-NEXT_PUBLIC_FIREBASE_APP_ID=1:1014777124680:web:92dbec612f10bf014fc57d
+NEXT_PUBLIC_FIREBASE_API_KEY=your_firebase_web_api_key
+NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=your-project.firebaseapp.com
+NEXT_PUBLIC_FIREBASE_PROJECT_ID=your-project-id
+NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET=your-project.firebasestorage.app
+NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=your_sender_id
+NEXT_PUBLIC_FIREBASE_APP_ID=your_firebase_app_id
 ```
 
 ---

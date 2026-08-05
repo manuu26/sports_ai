@@ -4,6 +4,8 @@ import User from '../models/User.js';
 import { hashPassword, comparePassword } from '../utils/password.js';
 import { generateToken } from '../utils/jwt.js';
 import { AuthRequest } from '../middleware/auth.js';
+import { firebaseAdminAuth } from '../config/firebaseAdmin.js';
+import { ensureAdminRoleForEmail } from '../utils/adminAccess.js';
 
 export const register = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
@@ -76,6 +78,9 @@ export const login = async (req: AuthRequest, res: Response): Promise<void> => {
       return;
     }
 
+    await ensureAdminRoleForEmail(user);
+    await user.save();
+
     const token = generateToken(user._id.toString());
 
     res.status(200).json({
@@ -93,6 +98,75 @@ export const login = async (req: AuthRequest, res: Response): Promise<void> => {
   } catch (error) {
     console.error('Login error:', error);
     res.status(500).json({ success: false, message: 'Login failed' });
+  }
+};
+
+const updateUserRole = async (user: InstanceType<typeof User>, firebaseUid?: string, role: 'admin' | 'athlete' = 'athlete') => {
+  user.role = role;
+  await user.save();
+
+  if (firebaseUid) {
+    await firebaseAdminAuth.setCustomUserClaims(firebaseUid, { role });
+  }
+};
+
+export const assignRole = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const { role } = req.body;
+    const normalizedRole = role === 'admin' ? 'admin' : 'athlete';
+
+    if (!req.userId || !req.firebaseUid) {
+      res.status(401).json({ success: false, message: 'Authentication required' });
+      return;
+    }
+
+    const user = await User.findById(req.userId);
+    if (!user) {
+      res.status(404).json({ success: false, message: 'User not found' });
+      return;
+    }
+
+    await updateUserRole(user, req.firebaseUid, normalizedRole);
+
+    res.status(200).json({ success: true, role: normalizedRole, message: 'Role updated successfully' });
+  } catch (error) {
+    console.error('Assign role error:', error);
+    res.status(500).json({ success: false, message: 'Failed to update role' });
+  }
+};
+
+export const promoteToAdmin = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    if (!req.userId || !req.firebaseUid) {
+      res.status(401).json({ success: false, message: 'Authentication required' });
+      return;
+    }
+
+    const user = await User.findById(req.userId);
+    if (!user) {
+      res.status(404).json({ success: false, message: 'User not found' });
+      return;
+    }
+
+    if (user.role === 'admin') {
+      res.status(200).json({ success: true, role: 'admin', message: 'User is already an admin' });
+      return;
+    }
+
+    const existingAdmin = await User.findOne({ role: 'admin' });
+    const allowPromotion = !existingAdmin || process.env.NODE_ENV !== 'production';
+
+    if (!allowPromotion) {
+      res.status(403).json({ success: false, message: 'Admin promotion is disabled in production' });
+      return;
+    }
+
+    await updateUserRole(user, req.firebaseUid, 'admin');
+
+    res.status(200).json({ success: true, role: 'admin', message: 'User promoted to admin successfully' });
+  } catch (error) {
+    console.error('Promote to admin error:', error);
+    res.status(500).json({ success: false, message: 'Failed to promote user to admin' });
   }
 };
 

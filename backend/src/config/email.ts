@@ -14,7 +14,12 @@ export const sendEmail = async (
   to: string,
   subject: string,
   html: string
-): Promise<void> => {
+): Promise<boolean> => {
+  if (!process.env.SMTP_USER || !process.env.SMTP_PASSWORD) {
+    console.warn('Email skipped: SMTP_USER and SMTP_PASSWORD must be configured');
+    return false;
+  }
+
   try {
     const transporter = createTransporter();
     await transporter.sendMail({
@@ -24,7 +29,9 @@ export const sendEmail = async (
       html,
     });
     console.log(`Email sent to ${to}`);
+    return true;
   } catch (error) {
     console.error('Email sending failed:', error);
+    return false;
   }
 };

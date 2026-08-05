@@ -1,12 +1,14 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { Mail, Lock, User, ArrowRight, Eye, EyeOff, AlertCircle } from 'lucide-react';
 import { useAuthStore } from '@/contexts/AuthContext';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Suspense } from 'react';
+
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000';
 
 function LoginContent() {
   const router = useRouter();
@@ -27,6 +29,30 @@ function LoginContent() {
   const auth = useAuthStore();
   const { error: authError, isLoading, clearError } = auth;
   const displayError = formError || authError;
+
+  const redirectAfterAuth = useCallback(async () => {
+    try {
+      const token = auth.token;
+      if (!token) {
+        router.replace('/dashboard');
+        return;
+      }
+
+      const response = await fetch(`${API_BASE}/api/users/profile`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+
+      if (response.ok) {
+        const data = await response.json();
+        const role = data?.user?.role;
+        router.replace(role === 'admin' ? '/admin' : '/dashboard');
+      } else {
+        router.replace('/dashboard');
+      }
+    } catch {
+      router.replace('/dashboard');
+    }
+  }, [auth.token, router]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -50,7 +76,7 @@ function LoginContent() {
     }
 
     if (!useAuthStore.getState().error) {
-      router.push('/dashboard');
+      await redirectAfterAuth();
       router.refresh();
     }
   };
@@ -67,16 +93,16 @@ function LoginContent() {
     await auth.loginWithGoogle();
 
     if (!useAuthStore.getState().error) {
-      router.push('/dashboard');
+      await redirectAfterAuth();
       router.refresh();
     }
   };
 
   useEffect(() => {
     if (auth.isAuthenticated) {
-      router.replace('/dashboard');
+      void redirectAfterAuth();
     }
-  }, [auth.isAuthenticated, router]);
+  }, [auth.isAuthenticated, redirectAfterAuth]);
 
   return (
     <div className="w-full max-w-md">

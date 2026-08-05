@@ -1,20 +1,29 @@
 'use client';
 
-import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { ChangeEvent, FormEvent, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   AlertCircle,
   ArrowLeft,
+  Activity,
   CheckCircle2,
   FileVideo,
   Loader2,
+  ShieldCheck,
   Upload,
+  XCircle,
 } from 'lucide-react';
 import { auth } from '@/lib/firebase';
 import { useAuthStore } from '@/contexts/AuthContext';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000';
+
+const notifyVideosUpdated = () => {
+  if (typeof window === 'undefined') return;
+  window.localStorage.setItem('sportsai:videos-updated', `${Date.now()}`);
+  window.dispatchEvent(new Event('sportsai:videos-updated'));
+};
 
 const sports = [
   'Cricket',
@@ -32,6 +41,40 @@ const sports = [
 ];
 
 const levels = ['beginner', 'intermediate', 'advanced', 'professional'];
+const maxVideoSizeBytes = 100 * 1024 * 1024;
+const maxVideoDurationSeconds = 120;
+const allowedVideoMimes = new Set(['video/mp4', 'video/quicktime', 'video/x-msvideo']);
+const allowedVideoExts = new Set(['mp4', 'mov', 'avi']);
+
+interface ModerationResult {
+  classification?: 'Real' | 'AI-generated';
+  decision?: string;
+  status?: string;
+  deepfakeRisk?: number;
+  modelScore?: number;
+  confidenceScore?: number;
+  framesAnalyzed?: number;
+  facesAnalyzed?: number;
+  prediction?: 'genuine' | 'fake';
+  modelVersion?: string;
+  provider?: string;
+  reason?: string;
+}
+
+interface SportsAnalysisResult {
+  score?: number;
+  feedback?: string;
+  poseAnalysis?: {
+    modelVersion?: string;
+    framesAnalyzed?: number;
+    poseFramesAnalyzed?: number;
+    repsDetected?: number;
+    keyFindings?: string[];
+  };
+  recommendations?: string[];
+}
+
+type UploadStage = 'idle' | 'uploading' | 'scanning' | 'analyzing' | 'complete' | 'blocked' | 'error';
 
 export default function UploadPage() {
   const router = useRouter();
@@ -42,16 +85,75 @@ export default function UploadPage() {
   const [level, setLevel] = useState('beginner');
   const [tags, setTags] = useState('');
   const [file, setFile] = useState<File | null>(null);
+  const [isOriginalContent, setIsOriginalContent] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [stage, setStage] = useState<UploadStage>('idle');
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const [moderationResult, setModerationResult] = useState<ModerationResult | null>(null);
+  const [analysisResult, setAnalysisResult] = useState<SportsAnalysisResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
   const fileSummary = useMemo(() => {
-    if (!file) return 'MP4, MOV, AVI, JPEG, PNG, or WEBP up to 100MB';
+    if (!file) return 'MP4, MOV, or AVI up to 100MB and 2 minutes';
 
     const sizeInMb = file.size / (1024 * 1024);
     return `${file.name} (${sizeInMb.toFixed(1)}MB)`;
   }, [file]);
+
+  const getVideoDuration = (selectedFile: File) =>
+    new Promise<number | null>((resolve) => {
+      const video = document.createElement('video');
+      const objectUrl = URL.createObjectURL(selectedFile);
+
+      video.preload = 'metadata';
+      video.onloadedmetadata = () => {
+        URL.revokeObjectURL(objectUrl);
+        resolve(Number.isFinite(video.duration) ? video.duration : null);
+      };
+      video.onerror = () => {
+        URL.revokeObjectURL(objectUrl);
+        resolve(null);
+      };
+      video.src = objectUrl;
+    });
+
+  const handleFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
+    const selectedFile = event.target.files?.[0] || null;
+    setError(null);
+    setModerationResult(null);
+    setAnalysisResult(null);
+
+    if (!selectedFile) {
+      setFile(null);
+      return;
+    }
+
+    const ext = selectedFile.name.split('.').pop()?.toLowerCase() || '';
+    if (!allowedVideoMimes.has(selectedFile.type) || !allowedVideoExts.has(ext)) {
+      setFile(null);
+      event.target.value = '';
+      setError('Upload a valid video file: MP4, MOV, or AVI.');
+      return;
+    }
+
+    if (selectedFile.size > maxVideoSizeBytes) {
+      setFile(null);
+      event.target.value = '';
+      setError('Video is too large. Maximum size is 100MB.');
+      return;
+    }
+
+    const duration = await getVideoDuration(selectedFile);
+    if (duration !== null && duration > maxVideoDurationSeconds) {
+      setFile(null);
+      event.target.value = '';
+      setError('Video is too long. Maximum duration is 2 minutes.');
+      return;
+    }
+
+    setFile(selectedFile);
+  };
 
   useEffect(() => {
     void checkAuth();
@@ -67,14 +169,33 @@ export default function UploadPage() {
     event.preventDefault();
     setError(null);
     setSuccess(null);
+    setModerationResult(null);
+    setAnalysisResult(null);
+    setUploadProgress(0);
+    setStage('idle');
 
     if (!file) {
       setError('Select a video file before uploading.');
       return;
     }
 
-    if (!title.trim()) {
-      setError('Add a title for your performance video.');
+    if (title.trim().length < 3) {
+      setError('Add a title with at least 3 characters.');
+      return;
+    }
+
+    if (description.trim().length > 500) {
+      setError('Keep the description under 500 characters.');
+      return;
+    }
+
+    if (tags.trim().length > 120) {
+      setError('Keep tags under 120 characters.');
+      return;
+    }
+
+    if (!isOriginalContent) {
+      setError('Please confirm that your video is original content and not AI-generated or deepfake-style.');
       return;
     }
 
@@ -85,6 +206,7 @@ export default function UploadPage() {
     }
 
     setSubmitting(true);
+    setStage('uploading');
 
     try {
       const token = await currentUser.getIdToken();
@@ -95,35 +217,105 @@ export default function UploadPage() {
       formData.append('sport', sport);
       formData.append('level', level);
       formData.append('tags', tags.trim());
+      formData.append('isOriginalContent', String(isOriginalContent));
 
-      const response = await fetch(`${API_BASE}/api/videos`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-        body: formData,
+      const data = await new Promise<{
+        success?: boolean;
+        message?: string;
+        moderation?: ModerationResult;
+        analysis?: SportsAnalysisResult;
+      }>((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open('POST', `${API_BASE}/api/videos`);
+        xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+
+        xhr.upload.onprogress = (progressEvent) => {
+          if (!progressEvent.lengthComputable) return;
+          const nextProgress = Math.round((progressEvent.loaded / progressEvent.total) * 100);
+          setUploadProgress(nextProgress);
+          if (nextProgress >= 100) {
+            setStage('scanning');
+          }
+        };
+
+        xhr.onload = () => {
+          let parsed: {
+            success?: boolean;
+            message?: string;
+            moderation?: ModerationResult;
+            analysis?: SportsAnalysisResult;
+          } = {};
+
+          try {
+            parsed = JSON.parse(xhr.responseText || '{}');
+          } catch {
+            parsed = { message: xhr.responseText };
+          }
+
+          if (xhr.status >= 200 && xhr.status < 300) {
+            resolve(parsed);
+            return;
+          }
+
+          const uploadError = new Error(parsed.message || 'Video upload failed') as Error & {
+            payload?: typeof parsed;
+          };
+          uploadError.payload = parsed;
+          reject(uploadError);
+        };
+
+        xhr.onerror = () => reject(new Error('Network error while uploading. Please check your connection.'));
+        xhr.send(formData);
       });
 
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.message || 'Video upload failed');
-      }
-
-      setSuccess('Video uploaded successfully. Analysis will appear once processing is connected.');
+      setStage('analyzing');
+      setModerationResult(data.moderation || null);
+      setAnalysisResult(data.analysis || null);
+      setStage('complete');
+      setSuccess('Video uploaded successfully. Authenticity scan and sports analysis are complete.');
+      notifyVideosUpdated();
       setTitle('');
       setDescription('');
       setSport('Cricket');
       setLevel('beginner');
       setTags('');
       setFile(null);
+      setIsOriginalContent(false);
       event.currentTarget.reset();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Video upload failed');
+      const uploadError = err as Error & {
+        payload?: { moderation?: ModerationResult; analysis?: SportsAnalysisResult };
+      };
+      const nextModeration = uploadError.payload?.moderation || null;
+      setModerationResult(nextModeration);
+      setAnalysisResult(uploadError.payload?.analysis || null);
+      setStage(nextModeration?.status === 'blocked' ? 'blocked' : 'error');
+      setError(
+        uploadError.message ||
+          'Video upload failed. Try a clear, original clip with the athlete face visible.'
+      );
     } finally {
       setSubmitting(false);
     }
   };
+
+  const progressSteps = [
+    { key: 'uploading', label: 'Uploading file' },
+    { key: 'scanning', label: 'Deepfake scan' },
+    { key: 'analyzing', label: 'Sports analysis' },
+  ];
+
+  const activeStepIndex = stage === 'idle' ? -1 : Math.max(
+    0,
+    progressSteps.findIndex((step) => step.key === stage)
+  );
+
+  const classification = moderationResult?.classification ||
+    (moderationResult?.prediction === 'fake' ? 'AI-generated' : moderationResult ? 'Real' : undefined);
+  const confidencePercent =
+    moderationResult?.confidenceScore !== undefined
+      ? `${Math.round(moderationResult.confidenceScore * 100)}%`
+      : 'Pending';
 
   if (authLoading || !isAuthenticated) {
     return (
@@ -137,30 +329,28 @@ export default function UploadPage() {
   }
 
   return (
-    <main className="bg-gray-50 min-h-screen">
-      <section className="bg-white border-b">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+    <main className="min-h-screen bg-transparent px-4 py-8 sm:px-6 lg:px-8">
+      <section className="mx-auto mb-8 max-w-5xl rounded-[32px] border border-slate-200 bg-white/80 p-8 shadow-[0_24px_50px_-30px_rgba(15,23,42,0.32)] backdrop-blur">
           <Link
             href="/dashboard"
-            className="inline-flex items-center gap-2 text-sm font-medium text-blue-600 hover:text-blue-700 mb-6"
+            className="mb-6 inline-flex items-center gap-2 text-sm font-medium text-blue-600 hover:text-blue-700"
           >
             <ArrowLeft size={16} />
             Dashboard
           </Link>
           <div className="flex flex-col gap-2">
-            <h1 className="text-3xl md:text-4xl font-bold text-gray-900">
+            <h1 className="text-3xl font-semibold text-slate-900 sm:text-4xl">
               Upload Performance Video
             </h1>
-            <p className="text-gray-600 max-w-2xl">
+            <p className="mt-2 max-w-2xl text-lg text-slate-600">
               Submit a clear performance clip for sports analysis and future ranking data.
             </p>
           </div>
-        </div>
       </section>
 
-      <section className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
-        <form onSubmit={handleSubmit} className="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-8">
-          <div className="bg-white rounded-lg border border-gray-200 p-6 sm:p-8 space-y-6">
+      <section className="mx-auto max-w-5xl">
+        <form onSubmit={handleSubmit} className="grid grid-cols-1 gap-8 lg:grid-cols-[1fr_320px]">
+          <div className="soft-card space-y-6 p-6 sm:p-8">
             {error && (
               <div className="p-3 bg-red-50 border border-red-200 rounded-lg flex items-start gap-2">
                 <AlertCircle size={18} className="text-red-500 mt-0.5 flex-shrink-0" />
@@ -175,21 +365,107 @@ export default function UploadPage() {
               </div>
             )}
 
+            {(submitting || moderationResult) && (
+              <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 space-y-4">
+                <div className="flex items-center justify-between gap-4">
+                  <div className="flex items-center gap-2 font-semibold text-gray-900">
+                    <ShieldCheck className="w-5 h-5 text-blue-600" />
+                    Upload scan
+                  </div>
+                  <span className="text-sm font-medium text-gray-600">{uploadProgress}% uploaded</span>
+                </div>
+                <div className="h-2 overflow-hidden rounded-full bg-gray-200">
+                  <div
+                    className="h-full rounded-full bg-blue-600 transition-all"
+                    style={{ width: `${uploadProgress}%` }}
+                  />
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  {progressSteps.map((step, index) => {
+                    const isDone = stage === 'complete' || index < activeStepIndex;
+                    const isActive = index === activeStepIndex && submitting;
+                    return (
+                      <div
+                        key={step.key}
+                        className="flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm"
+                      >
+                        {isDone ? (
+                          <CheckCircle2 className="w-4 h-4 text-green-600" />
+                        ) : isActive ? (
+                          <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
+                        ) : (
+                          <span className="w-4 h-4 rounded-full border border-gray-300" />
+                        )}
+                        <span className="text-gray-700">{step.label}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {moderationResult && (
+              <div className="rounded-lg border border-gray-200 bg-white p-4">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    {classification === 'AI-generated' ? (
+                      <XCircle className="w-8 h-8 text-red-600" />
+                    ) : (
+                      <CheckCircle2 className="w-8 h-8 text-green-600" />
+                    )}
+                    <div>
+                      <h2 className="font-semibold text-gray-900">
+                        Result: {classification || 'Pending'}
+                      </h2>
+                      <p className="text-sm text-gray-600">
+                        Confidence {confidencePercent} with {moderationResult.framesAnalyzed ?? 0} frames and{' '}
+                        {moderationResult.facesAnalyzed ?? 0} faces checked.
+                      </p>
+                    </div>
+                  </div>
+                  <span className="rounded bg-gray-100 px-3 py-1 text-xs font-semibold uppercase text-gray-700">
+                    {moderationResult.modelVersion || moderationResult.provider || 'scan'}
+                  </span>
+                </div>
+                {moderationResult.reason && (
+                  <p className="mt-3 text-sm text-gray-700">{moderationResult.reason}</p>
+                )}
+              </div>
+            )}
+
+            {analysisResult && (
+              <div className="rounded-lg border border-gray-200 bg-white p-4">
+                <div className="flex items-start gap-3">
+                  <Activity className="w-6 h-6 text-indigo-600 mt-1" />
+                  <div>
+                    <h2 className="font-semibold text-gray-900">
+                      Sports score {analysisResult.score ?? 'Pending'}/100
+                    </h2>
+                    <p className="text-sm text-gray-600 mt-1">{analysisResult.feedback}</p>
+                    <p className="text-xs text-gray-500 mt-2">
+                      {analysisResult.poseAnalysis?.poseFramesAnalyzed ?? 0} pose frames,{' '}
+                      {analysisResult.poseAnalysis?.repsDetected ?? 0} reps detected
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
+
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-2">
                 Video file
               </label>
-              <label className="flex min-h-44 cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed border-gray-300 bg-gray-50 px-6 py-8 text-center hover:border-blue-400 hover:bg-blue-50 transition">
+              <label className="flex min-h-44 cursor-pointer flex-col items-center justify-center rounded-[24px] border-2 border-dashed border-slate-300 bg-slate-50 px-6 py-8 text-center transition hover:border-blue-400 hover:bg-blue-50">
                 <FileVideo className="w-10 h-10 text-blue-600 mb-3" />
                 <span className="font-medium text-gray-900">{file ? 'Selected file' : 'Choose file'}</span>
                 <span className="mt-1 text-sm text-gray-600 break-all">{fileSummary}</span>
                 <input
                   type="file"
                   name="video"
-                  accept="video/mp4,video/quicktime,video/x-msvideo,image/jpeg,image/png,image/webp"
+                  accept="video/mp4,video/quicktime,video/x-msvideo,.mp4,.mov,.avi"
                   className="sr-only"
                   disabled={submitting}
-                  onChange={(event) => setFile(event.target.files?.[0] || null)}
+                  onChange={(event) => void handleFileChange(event)}
                 />
               </label>
             </div>
@@ -204,6 +480,8 @@ export default function UploadPage() {
                 onChange={(event) => setTitle(event.target.value)}
                 disabled={submitting}
                 required
+                minLength={3}
+                maxLength={80}
                 className="w-full rounded-lg border border-gray-300 px-4 py-2.5 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100 disabled:bg-gray-50"
                 placeholder="Cover drive practice session"
               />
@@ -219,7 +497,8 @@ export default function UploadPage() {
                 onChange={(event) => setDescription(event.target.value)}
                 disabled={submitting}
                 rows={4}
-                className="w-full resize-none rounded-lg border border-gray-300 px-4 py-2.5 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100 disabled:bg-gray-50"
+                maxLength={500}
+                className="w-full resize-none rounded-2xl border border-slate-300 bg-white px-4 py-2.5 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100 disabled:bg-slate-50"
                 placeholder="Add context, drill details, or what you want feedback on."
               />
             </div>
@@ -234,7 +513,7 @@ export default function UploadPage() {
                   value={sport}
                   onChange={(event) => setSport(event.target.value)}
                   disabled={submitting}
-                  className="w-full rounded-lg border border-gray-300 px-4 py-2.5 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100 disabled:bg-gray-50"
+                  className="w-full rounded-2xl border border-slate-300 bg-white px-4 py-2.5 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100 disabled:bg-slate-50"
                 >
                   {sports.map((sportOption) => (
                     <option key={sportOption} value={sportOption}>
@@ -253,7 +532,7 @@ export default function UploadPage() {
                   value={level}
                   onChange={(event) => setLevel(event.target.value)}
                   disabled={submitting}
-                  className="w-full rounded-lg border border-gray-300 px-4 py-2.5 capitalize outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100 disabled:bg-gray-50"
+                  className="w-full rounded-2xl border border-slate-300 bg-white px-4 py-2.5 capitalize outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100 disabled:bg-slate-50"
                 >
                   {levels.map((levelOption) => (
                     <option key={levelOption} value={levelOption}>
@@ -273,28 +552,45 @@ export default function UploadPage() {
                 value={tags}
                 onChange={(event) => setTags(event.target.value)}
                 disabled={submitting}
+                maxLength={120}
                 className="w-full rounded-lg border border-gray-300 px-4 py-2.5 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100 disabled:bg-gray-50"
                 placeholder="batting, footwork, match"
               />
             </div>
 
+            <div className="rounded-lg border border-amber-200 bg-amber-50 p-4">
+              <label className="flex items-start gap-3 text-sm text-amber-900">
+                <input
+                  type="checkbox"
+                  checked={isOriginalContent}
+                  onChange={(event) => setIsOriginalContent(event.target.checked)}
+                  disabled={submitting}
+                  className="mt-1 h-4 w-4 rounded border-gray-300 text-amber-600 focus:ring-amber-500"
+                />
+                <span>
+                  I confirm this content is original and not AI-generated or deepfake-style.
+                </span>
+              </label>
+            </div>
+
             <button
               type="submit"
               disabled={submitting}
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-lg bg-blue-600 px-6 py-3 font-medium text-white transition hover:bg-blue-700 disabled:bg-blue-400 disabled:cursor-not-allowed"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-full bg-blue-600 px-6 py-3 font-medium text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-blue-400"
             >
               {submitting ? <Loader2 size={18} className="animate-spin" /> : <Upload size={18} />}
-              {submitting ? 'Uploading...' : 'Upload Video'}
+              {submitting ? 'Uploading and scanning...' : 'Upload Video'}
             </button>
           </div>
 
-          <aside className="bg-white rounded-lg border border-gray-200 p-6 h-fit">
-            <h2 className="text-lg font-semibold text-gray-900 mb-4">Upload checklist</h2>
-            <ul className="space-y-3 text-sm text-gray-700">
+          <aside className="soft-card h-fit p-6">
+            <h2 className="mb-4 text-lg font-semibold text-slate-900">Upload checklist</h2>
+            <ul className="space-y-3 text-sm leading-7 text-slate-700">
               <li>Use good lighting and keep the athlete fully visible.</li>
               <li>Keep clips focused on one skill or drill.</li>
               <li>Use MP4, MOV, or AVI for videos.</li>
-              <li>Stay under the current 100MB upload limit.</li>
+              <li>Stay under 100MB and 2 minutes.</li>
+              <li>Uploads that appear to be AI-generated or deepfake-style are blocked.</li>
             </ul>
           </aside>
         </form>

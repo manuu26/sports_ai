@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 
 interface ErrorWithStatus extends Error {
   status?: number;
+  code?: string;
 }
 
 export const errorHandler = (
@@ -10,8 +11,11 @@ export const errorHandler = (
   res: Response,
   _next: NextFunction
 ): void => {
-  const status = err.status || 500;
-  const message = err.message || 'Internal Server Error';
+  const isFileTooLarge = err.name === 'MulterError' && err.code === 'LIMIT_FILE_SIZE';
+  const status = isFileTooLarge ? 413 : err.status || 500;
+  const message = isFileTooLarge
+    ? 'Uploaded file is too large. Please use a smaller file.'
+    : err.message || 'Internal Server Error';
 
   console.error(`[Error ${status}]: ${message}`);
 

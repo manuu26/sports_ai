@@ -17,9 +17,29 @@ export interface IUser extends Document {
   isVerified: boolean;
   role: 'athlete' | 'coach' | 'official' | 'admin';
   badges: Types.ObjectId[]; // Array of badge IDs
+  athleteStats: {
+    heightCm?: number;
+    weightKg?: number;
+    dominantHand?: 'left' | 'right' | 'ambidextrous';
+    trainingYears?: number;
+    weeklyTrainingHours?: number;
+  };
+  achievements: Array<{
+    sport: string;
+    title: string;
+    level?: string;
+    date?: Date;
+  }>;
   totalVideosUploaded: number;
   followers: Types.ObjectId[];
   following: Types.ObjectId[];
+  notificationPreferences: {
+    email: boolean;
+    push: boolean;
+    comments: boolean;
+    rankings: boolean;
+    badges: boolean;
+  };
 }
 
 const UserSchema = new Schema<IUser>(
@@ -45,9 +65,34 @@ const UserSchema = new Schema<IUser>(
       default: 'athlete',
     },
     badges: [{ type: Schema.Types.ObjectId, ref: 'Badge' }],
+    athleteStats: {
+      heightCm: { type: Number },
+      weightKg: { type: Number },
+      dominantHand: {
+        type: String,
+        enum: ['left', 'right', 'ambidextrous'],
+      },
+      trainingYears: { type: Number },
+      weeklyTrainingHours: { type: Number },
+    },
+    achievements: [
+      {
+        sport: { type: String, required: true },
+        title: { type: String, required: true },
+        level: { type: String },
+        date: { type: Date },
+      },
+    ],
     totalVideosUploaded: { type: Number, default: 0 },
     followers: [{ type: Schema.Types.ObjectId, ref: 'User' }],
     following: [{ type: Schema.Types.ObjectId, ref: 'User' }],
+    notificationPreferences: {
+      email: { type: Boolean, default: true },
+      push: { type: Boolean, default: false },
+      comments: { type: Boolean, default: true },
+      rankings: { type: Boolean, default: true },
+      badges: { type: Boolean, default: true },
+    },
   },
   { timestamps: true }
 );

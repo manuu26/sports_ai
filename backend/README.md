@@ -18,6 +18,8 @@ Node.js + Express + MongoDB backend for the Sports AI platform.
 - Node.js 16+
 - MongoDB (local or Atlas)
 - npm or yarn
+- Python 3.10+
+- PyTorch
 
 ### Installation
 
@@ -38,7 +40,26 @@ PORT=5000
 NODE_ENV=development
 MONGODB_URI=mongodb://localhost:27017/sports-ai
 JWT_SECRET=your_secret_key_here
+FACEFORENSICS_SERVICE_URL=http://127.0.0.1:8001/analyze
+FFPP_MODEL_PATH=C:/Users/LENOVO/Downloads/ffpp_c23.pth
+FFPP_THRESHOLD=0.5
+PYTHON_EXECUTABLE=python
 ```
+
+4. **Install Python inference dependencies:**
+```bash
+cd python_service
+python -m pip install -r requirements.txt
+```
+
+5. **Run the FaceForensics++ FF++ C23 service:**
+
+```bash
+cd python_service
+uvicorn app:app --host 0.0.0.0 --port 8001
+```
+
+The service uses `C:/Users/LENOVO/Downloads/ffpp_c23.pth` by default. If the Python service is not running, uploads are blocked with a clear moderation-service error instead of falling back to a mock detector.
 
 ### Running the Server
 

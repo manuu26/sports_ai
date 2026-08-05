@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { body } from 'express-validator';
 import * as authController from '../controllers/authController.js';
+import { authMiddleware } from '../middleware/auth.js';
 
 const router = Router();
 
@@ -24,6 +25,8 @@ router.post(
   authController.login
 );
 
+router.post('/role', authMiddleware, authController.assignRole);
+router.post('/promote-admin', authMiddleware, authController.promoteToAdmin);
 router.post('/logout', authController.logout);
 
 export default router;

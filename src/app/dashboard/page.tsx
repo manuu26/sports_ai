@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { BarChart3, Loader2, Settings, Trophy, Upload, Users } from 'lucide-react';
+import { Award, BarChart3, Loader2, TrendingDown, TrendingUp, Settings, Trophy, Upload, Users } from 'lucide-react';
 import Link from 'next/link';
 import Button from '@/components/Button';
 import { auth } from '@/lib/firebase';
@@ -19,7 +19,8 @@ interface Profile {
   sports?: string[];
   totalVideosUploaded?: number;
   followers?: unknown[];
-  badges?: unknown[];
+  badges?: Array<{ _id?: string; name?: string; description?: string; icon?: string }>;
+  profileCompletionScore?: number;
 }
 
 interface Video {
@@ -30,10 +31,20 @@ interface Video {
   analysisStatus?: string;
   createdAt?: string;
   uploadedAt?: string;
+  aiAnalysis?: {
+    score?: number;
+    feedback?: string;
+    poseAnalysis?: {
+      repsDetected?: number;
+      poseFramesAnalyzed?: number;
+      keyFindings?: string[];
+    };
+  };
 }
 
 interface Ranking {
   rank?: number;
+  previousRank?: number;
   overallScore?: number;
   sport?: string;
   zone?: string;
@@ -73,6 +84,18 @@ export default function Dashboard() {
       label: 'Community',
       action: 'Connect',
       href: '/community',
+    },
+    {
+      icon: <Settings className="w-8 h-8" />,
+      label: 'Edit Profile',
+      action: 'Customize',
+      href: '/profile',
+    },
+    {
+      icon: <Trophy className="w-8 h-8" />,
+      label: 'Achievements',
+      action: 'View Badges',
+      href: '/profile',
     },
   ];
 
@@ -179,9 +202,21 @@ export default function Dashboard() {
     return videos.map((video) => ({
       date: video.createdAt ? new Date(video.createdAt).toLocaleDateString() : 'Recent',
       action: video.title,
-      sport: `${video.sport} - ${video.analysisStatus || 'pending'}`,
+      sport: `${video.sport} - ${video.aiAnalysis?.score !== undefined ? `${video.aiAnalysis.score}/100` : video.analysisStatus || 'pending'}`,
     }));
   }, [videos]);
+
+  const progressVideos = useMemo(
+    () =>
+      videos
+        .filter((video) => video.aiAnalysis?.score !== undefined)
+        .slice()
+        .reverse(),
+    [videos]
+  );
+
+  const rankDelta =
+    ranking?.rank && ranking.previousRank ? ranking.previousRank - ranking.rank : 0;
 
   if (authLoading || !isAuthenticated) {
     return (
@@ -195,71 +230,68 @@ export default function Dashboard() {
   }
 
   return (
-    <main>
-      <section className="bg-gradient-to-br from-blue-50 via-white to-indigo-50 py-12">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between gap-6">
-            <div>
-              <h1 className="text-4xl md:text-5xl font-bold text-gray-900 mb-2">
-                Welcome, {profile?.name || user?.name || 'Athlete'}
-              </h1>
-              <p className="text-gray-600">
-                {profile?.sports?.length ? profile.sports.join(', ') : 'Track your performance, compete, and grow'}
-              </p>
-            </div>
-            <Button variant="secondary">
-              <Settings size={20} />
-              Settings
-            </Button>
+    <main className="px-4 py-8 sm:px-6 lg:px-8 lg:py-10">
+      <section className="mx-auto mb-8 max-w-7xl rounded-[32px] border border-slate-200 bg-white/80 p-8 shadow-[0_24px_50px_-30px_rgba(15,23,42,0.32)] backdrop-blur">
+        <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
+          <div>
+            <p className="mb-3 inline-flex rounded-full bg-blue-50 px-3 py-1 text-sm font-medium text-blue-700">Performance control center</p>
+            <h1 className="text-3xl font-semibold text-slate-900 sm:text-4xl">Welcome, {profile?.name || user?.name || 'Athlete'}</h1>
+            <p className="mt-3 max-w-2xl text-lg text-slate-600">{profile?.sports?.length ? profile.sports.join(', ') : 'Track your performance, compete, and grow'}</p>
           </div>
+          <Link href="/profile"><Button variant="outline"><Settings size={18} />Settings</Button></Link>
         </div>
       </section>
 
-      <section className="py-12 bg-white border-b">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <h2 className="text-2xl font-bold text-gray-900 mb-8">Quick Actions</h2>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-            {dashboardCards.map((card) => (
-              <Link
-                key={card.label}
-                href={card.href}
-                className="bg-gradient-to-br from-gray-50 to-gray-100 p-8 rounded-xl hover:shadow-lg transition cursor-pointer"
-              >
-                <div className="text-blue-600 mb-4">{card.icon}</div>
-                <h3 className="text-lg font-semibold text-gray-900 mb-2">
-                  {card.label}
-                </h3>
-                <p className="text-blue-600 text-sm font-medium hover:text-blue-700">
-                  {card.action} -&gt;
-                </p>
-              </Link>
-            ))}
-          </div>
+      <section className="mx-auto mb-8 max-w-7xl">
+        <div className="mb-5 flex items-center justify-between">
+          <h2 className="text-2xl font-semibold text-slate-900">Quick actions</h2>
+          <span className="text-sm text-slate-500">Jump into the next step instantly</span>
+        </div>
+        <div className="grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-4">
+          {dashboardCards.map((card) => (
+            <Link key={card.label} href={card.href} className="soft-card p-6 transition duration-200 hover:-translate-y-1 hover:shadow-[0_24px_44px_-28px_rgba(15,23,42,0.42)]">
+              <div className="mb-4 inline-flex rounded-2xl bg-blue-50 p-3 text-blue-700">{card.icon}</div>
+              <h3 className="mb-2 text-lg font-semibold text-slate-900">{card.label}</h3>
+              <p className="text-sm font-medium text-blue-700">{card.action} →</p>
+            </Link>
+          ))}
         </div>
       </section>
 
-      <section className="py-12 bg-gray-50">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <section className="mx-auto max-w-7xl">
           {error && (
-            <div className="mb-6 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+            <div className="mb-6 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
               {error}
             </div>
           )}
 
           {loading ? (
-            <div className="bg-white rounded-xl shadow-sm p-8 flex items-center gap-3 text-gray-700">
-              <Loader2 className="w-5 h-5 animate-spin" />
+            <div className="soft-card flex items-center gap-3 p-8 text-slate-700">
+              <Loader2 className="h-5 w-5 animate-spin" />
               <span>Loading live performance data...</span>
             </div>
           ) : (
             <>
-              <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+              <div className="grid grid-cols-1 gap-8 lg:grid-cols-3">
                 <div className="lg:col-span-2">
-                  <div className="bg-white p-8 rounded-xl shadow-sm">
-                    <h2 className="text-2xl font-bold text-gray-900 mb-6">
-                      Performance Overview
-                    </h2>
+                  <div className="soft-card p-8">
+                    <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                      <h2 className="text-2xl font-semibold text-slate-900">Performance overview</h2>
+                      <div className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-700">
+                        {rankDelta > 0 ? (
+                          <TrendingUp className="w-4 h-4 text-green-600" />
+                        ) : rankDelta < 0 ? (
+                          <TrendingDown className="w-4 h-4 text-red-600" />
+                        ) : (
+                          <BarChart3 className="w-4 h-4 text-blue-600" />
+                        )}
+                        {rankDelta > 0
+                          ? `Up ${rankDelta} rank${rankDelta === 1 ? '' : 's'}`
+                          : rankDelta < 0
+                            ? `Down ${Math.abs(rankDelta)} rank${Math.abs(rankDelta) === 1 ? '' : 's'}`
+                            : 'Rank unchanged'}
+                      </div>
+                    </div>
 
                     <div className="space-y-6">
                       {stats.map((stat) => (
@@ -268,14 +300,10 @@ export default function Dashboard() {
                           className="flex items-center justify-between border-b pb-4 last:border-0"
                         >
                           <div>
-                            <p className="text-gray-700 font-medium">{stat.name}</p>
-                            <div className="flex flex-col sm:flex-row sm:items-baseline gap-1 sm:gap-4 mt-1">
-                              <span className="text-3xl font-bold text-blue-600">
-                                {stat.value}
-                              </span>
-                              <span className="text-gray-500 text-sm font-medium">
-                                {stat.detail}
-                              </span>
+                            <p className="font-medium text-slate-700">{stat.name}</p>
+                            <div className="mt-1 flex flex-col gap-1 sm:flex-row sm:items-baseline sm:gap-4">
+                              <span className="text-3xl font-semibold text-blue-700">{stat.value}</span>
+                              <span className="text-sm font-medium text-slate-500">{stat.detail}</span>
                             </div>
                           </div>
                         </div>
@@ -285,21 +313,14 @@ export default function Dashboard() {
                 </div>
 
                 <div>
-                  <div className="bg-white p-8 rounded-xl shadow-sm h-full">
-                    <h2 className="text-2xl font-bold text-gray-900 mb-6">
-                      Recent Activity
-                    </h2>
-
+                  <div className="soft-card h-full p-8">
+                    <h2 className="mb-6 text-2xl font-semibold text-slate-900">Recent activity</h2>
                     <div className="space-y-4">
                       {recentActivity.map((activity) => (
-                        <div key={`${activity.date}-${activity.action}`} className="pb-4 border-b last:border-0">
-                          <p className="text-xs text-gray-500 font-medium uppercase">
-                            {activity.date}
-                          </p>
-                          <p className="text-gray-900 font-medium mt-1">
-                            {activity.action}
-                          </p>
-                          <p className="text-sm text-gray-600 mt-1">{activity.sport}</p>
+                        <div key={`${activity.date}-${activity.action}`} className="border-b border-slate-200 pb-4 last:border-0">
+                          <p className="text-xs font-semibold uppercase tracking-[0.24em] text-slate-500">{activity.date}</p>
+                          <p className="mt-1 font-medium text-slate-900">{activity.action}</p>
+                          <p className="mt-1 text-sm text-slate-600">{activity.sport}</p>
                         </div>
                       ))}
                     </div>
@@ -308,35 +329,82 @@ export default function Dashboard() {
               </div>
 
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 mt-8">
-                <div className="bg-white p-8 rounded-xl shadow-sm">
-                  <h3 className="text-xl font-bold text-gray-900 mb-6">
-                    Latest Uploads
-                  </h3>
+                <div className="soft-card p-8">
+                  <h3 className="mb-6 text-xl font-semibold text-slate-900">Recent performance scores</h3>
                   <div className="space-y-3">
                     {videos.length ? (
                       videos.map((video) => (
-                        <div key={video._id} className="flex items-center justify-between gap-4 border-b pb-3 last:border-0">
-                          <div>
-                            <p className="font-medium text-gray-900">{video.title}</p>
-                            <p className="text-sm text-gray-600">{video.sport}</p>
+                        <div key={video._id} className="border-b border-slate-200 pb-3 last:border-0">
+                          <div className="flex items-center justify-between gap-4">
+                            <div>
+                              <p className="font-medium text-slate-900">{video.title}</p>
+                              <p className="text-sm text-slate-600">{video.sport} - {video.aiAnalysis?.poseAnalysis?.repsDetected ?? 0} reps detected</p>
+                            </div>
+                            <span className="rounded-full bg-blue-50 px-3 py-1 text-sm font-semibold text-blue-700">{video.aiAnalysis?.score !== undefined ? `${video.aiAnalysis.score}/100` : video.analysisStatus || 'pending'}</span>
                           </div>
-                          <span className="text-xs font-medium text-blue-700 bg-blue-50 px-2 py-1 rounded">
-                            {video.analysisStatus || 'pending'}
-                          </span>
+                          {video.aiAnalysis?.poseAnalysis?.keyFindings?.[0] && (
+                            <p className="mt-2 text-sm text-slate-600">{video.aiAnalysis.poseAnalysis.keyFindings[0]}</p>
+                          )}
                         </div>
                       ))
                     ) : (
-                      <div className="h-40 bg-gradient-to-br from-blue-50 to-indigo-50 rounded-lg flex items-center justify-center text-gray-500 text-center px-6">
+                      <div className="flex h-40 items-center justify-center rounded-2xl border border-dashed border-slate-200 bg-slate-50 px-6 text-center text-slate-500">
                         Upload your first video to start building performance history.
                       </div>
                     )}
                   </div>
                 </div>
 
-                <div className="bg-white p-8 rounded-xl shadow-sm">
-                  <h3 className="text-xl font-bold text-gray-900 mb-6">
-                    Ranking Snapshot
-                  </h3>
+                <div className="soft-card p-8">
+                  <h3 className="mb-6 text-xl font-semibold text-slate-900">Progress over time</h3>
+                  {progressVideos.length ? (
+                    <div className="space-y-4">
+                      {progressVideos.map((video) => (
+                        <div key={video._id}>
+                          <div className="flex items-center justify-between text-sm mb-1">
+                            <span className="font-medium text-gray-700 truncate pr-4">{video.title}</span>
+                            <span className="font-semibold text-gray-900">{video.aiAnalysis?.score}/100</span>
+                          </div>
+                          <div className="h-3 overflow-hidden rounded-full bg-slate-100">
+                            <div className="h-full rounded-full bg-blue-600" 
+                              style={{ width: `${video.aiAnalysis?.score ?? 0}%` }}
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="h-40 bg-gray-50 rounded-lg flex items-center justify-center text-gray-500 text-center px-6">
+                      Completed sports analysis scores will chart here.
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 mt-8">
+                <div className="soft-card p-8">
+                  <h3 className="mb-6 text-xl font-semibold text-slate-900">Badges earned</h3>
+                  {profile?.badges?.length ? (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      {profile.badges.map((badge, index) => (
+                        <div key={badge._id || index} className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-3">
+                          <Award className="w-5 h-5 text-amber-600" />
+                          <div>
+                            <p className="font-semibold text-gray-900">{badge.name || 'Achievement'}</p>
+                            <p className="text-xs text-gray-600">{badge.description || 'Earned badge'}</p>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="flex h-32 items-center justify-center rounded-2xl border border-dashed border-slate-200 bg-slate-50 text-slate-500">
+                      Badges appear after uploads, rankings, and milestones.
+                    </div>
+                  )}
+                </div>
+
+                <div className="soft-card p-8">
+                  <h3 className="mb-6 text-xl font-semibold text-slate-900">Ranking snapshot</h3>
                   <div className="space-y-4">
                     <div className="flex items-center justify-between">
                       <span className="text-gray-700">Zone</span>
@@ -352,12 +420,17 @@ export default function Dashboard() {
                         {ranking?.overallScore !== undefined ? ranking.overallScore : 'Pending'}
                       </span>
                     </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-gray-700">Previous rank</span>
+                      <span className="font-semibold text-gray-900">
+                        {ranking?.previousRank ? `#${ranking.previousRank}` : 'Pending'}
+                      </span>
+                    </div>
                   </div>
                 </div>
               </div>
             </>
           )}
-        </div>
       </section>
     </main>
   );
