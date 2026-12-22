@@ -1,4 +1,5 @@
 import os
+import logging
 import tempfile
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -10,6 +11,7 @@ import torch
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from PIL import Image
 from torchvision import transforms
+import xception_model
 from xception_model import DeepfakeXception, Xception
 
 try:
@@ -24,6 +26,10 @@ MAX_FRAMES = int(os.getenv("FFPP_MAX_FRAMES", "16"))
 MAX_FACES_PER_FRAME = int(os.getenv("FFPP_MAX_FACES_PER_FRAME", "4"))
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 POSE_MAX_FRAMES = int(os.getenv("POSE_MAX_FRAMES", "48"))
+REAL_CLASS_INDEX = 1
+FAKE_CLASS_INDEX = 0
+PREPROCESSING_DESCRIPTION = "RGB Resize(299,299) ToTensor() Normalize(mean=[0.5,0.5,0.5], std=[0.5,0.5,0.5])"
+logger = logging.getLogger("uvicorn.error")
 
 
 def _state_dict_from_checkpoint(checkpoint):
@@ -79,6 +85,85 @@ def _matching_tensor_count(model: torch.nn.Module, state_dict: dict[str, torch.T
     )
 
 
+def _print_checkpoint_compatibility_diagnostic(
+    model: torch.nn.Module,
+    state_dict: dict[str, torch.Tensor],
+    incompatible,
+) -> None:
+    final_classifier_name = "unknown"
+    final_classifier = None
+    for name, module in model.named_modules():
+        if isinstance(module, torch.nn.Linear):
+            final_classifier_name = name
+            final_classifier = module
+
+    model_state = model.state_dict()
+    matching_keys = [
+        key
+        for key, value in state_dict.items()
+        if key in model_state and tuple(model_state[key].shape) == tuple(value.shape)
+    ]
+    all_checkpoint_keys_match = len(matching_keys) == len(state_dict)
+
+    print("=== FFPP_CHECKPOINT_COMPATIBILITY START ===", flush=True)
+    print(f"model_type={type(model)}", flush=True)
+    print(f"model_parameter_count={sum(parameter.numel() for parameter in model.parameters())}", flush=True)
+    print(f"final_classifier_layer_name={final_classifier_name}", flush=True)
+    if final_classifier is not None:
+        print(f"final_classifier_input_features={final_classifier.in_features}", flush=True)
+        print(f"final_classifier_output_features={final_classifier.out_features}", flush=True)
+        print(f"final_classifier_weight_shape={tuple(final_classifier.weight.shape)}", flush=True)
+        print(
+            f"final_classifier_bias_shape={tuple(final_classifier.bias.shape) if final_classifier.bias is not None else None}",
+            flush=True,
+        )
+    else:
+        print("final_classifier_input_features=None", flush=True)
+        print("final_classifier_output_features=None", flush=True)
+        print("final_classifier_weight_shape=None", flush=True)
+        print("final_classifier_bias_shape=None", flush=True)
+    print(f"first_10_state_dict_keys={list(state_dict.keys())[:10]}", flush=True)
+    print(f"last_10_state_dict_keys={list(state_dict.keys())[-10:]}", flush=True)
+    print(f"all_checkpoint_keys_match_instantiated_model={all_checkpoint_keys_match}", flush=True)
+    print(f"missing_keys_count={len(incompatible.missing_keys)}", flush=True)
+    print(f"missing_keys={list(incompatible.missing_keys)}", flush=True)
+    print(f"unexpected_keys_count={len(incompatible.unexpected_keys)}", flush=True)
+    print(f"unexpected_keys={list(incompatible.unexpected_keys)}", flush=True)
+    print("=== FFPP_CHECKPOINT_COMPATIBILITY END ===", flush=True)
+
+
+def _print_architecture_comparison_diagnostic(model: torch.nn.Module) -> None:
+    final_classifier_name = "unknown"
+    final_classifier = None
+    for name, module in model.named_modules():
+        if isinstance(module, torch.nn.Linear):
+            final_classifier_name = name
+            final_classifier = module
+
+    was_training = model.training
+    model.eval()
+    with torch.no_grad():
+        dummy_input = torch.zeros(1, 3, 299, 299, device=DEVICE)
+        dummy_output = model(dummy_input)
+
+    if was_training:
+        model.train()
+
+    print("=== FFPP_ARCHITECTURE_COMPARISON START ===", flush=True)
+    print("complete_model_architecture=", flush=True)
+    print(model, flush=True)
+    print(f"final_classifier_name={final_classifier_name}", flush=True)
+    print(f"final_classifier_definition={final_classifier}", flush=True)
+    print(f"model_parameter_count={sum(parameter.numel() for parameter in model.parameters())}", flush=True)
+    print("expected_input_image_size=(1, 3, 299, 299)", flush=True)
+    print(f"dummy_output_shape={tuple(dummy_output.shape)}", flush=True)
+    print(f"dummy_output_logits={dummy_output.detach().cpu().reshape(-1).tolist()}", flush=True)
+    print(f"xception_import_path={Path(xception_model.__file__).resolve()}", flush=True)
+    print(f"xception_class_module={Xception.__module__}", flush=True)
+    print(f"xception_class_name={Xception.__name__}", flush=True)
+    print("=== FFPP_ARCHITECTURE_COMPARISON END ===", flush=True)
+
+
 def _load_model_from_checkpoint() -> torch.nn.Module:
     if not MODEL_PATH.exists():
         raise RuntimeError(f"FF++ model file not found: {MODEL_PATH}")
@@ -96,6 +181,8 @@ def _load_model_from_checkpoint() -> torch.nn.Module:
 
             incompatible = model.load_state_dict(candidate, strict=False)
             if len(incompatible.missing_keys) < 10:
+                _print_checkpoint_compatibility_diagnostic(model, candidate, incompatible)
+                _print_architecture_comparison_diagnostic(model)
                 return model
 
             best_error = (
@@ -170,50 +257,105 @@ def _sample_video_frames(video_path: str, max_frames: int) -> list[np.ndarray]:
     return frames
 
 
-def _crop_faces(frame_rgb: np.ndarray, face_cascade: cv2.CascadeClassifier) -> list[Image.Image]:
-    gray = cv2.cvtColor(frame_rgb, cv2.COLOR_RGB2GRAY)
-    detections = face_cascade.detectMultiScale(
-        gray,
-        scaleFactor=1.1,
-        minNeighbors=5,
-        minSize=(40, 40),
-    )
+def _crop_to_image(frame_rgb: np.ndarray, box: tuple[int, int, int, int]) -> Image.Image | None:
+    height, width = frame_rgb.shape[:2]
+    x, y, face_width, face_height = box
+    center_x = int(x) + int(face_width) / 2
+    center_y = int(y) + int(face_height) / 2
+    size_bb = int(max(int(face_width), int(face_height)) * 1.3)
+    half_size = size_bb / 2
+    x1 = max(0, int(center_x - half_size))
+    y1 = max(0, int(center_y - half_size))
+    x2 = min(width, int(center_x + half_size))
+    y2 = min(height, int(center_y + half_size))
+    crop = frame_rgb[y1:y2, x1:x2]
+    if crop.size:
+        return Image.fromarray(crop).convert("RGB")
+
+    return None
+
+
+def _crop_faces_with_haar(frame_rgb: np.ndarray, face_cascade: cv2.CascadeClassifier) -> list[Image.Image]:
+    detections = []
+    detection_scale = 1.0
+    for scale in (1.0, 2.0):
+        detection_frame = frame_rgb
+        if scale != 1.0:
+            detection_frame = cv2.resize(
+                frame_rgb,
+                None,
+                fx=scale,
+                fy=scale,
+                interpolation=cv2.INTER_CUBIC,
+            )
+
+        gray = cv2.cvtColor(detection_frame, cv2.COLOR_RGB2GRAY)
+        gray = cv2.equalizeHist(gray)
+        detections = face_cascade.detectMultiScale(
+            gray,
+            scaleFactor=1.05,
+            minNeighbors=3,
+            minSize=(20, 20),
+        )
+        if len(detections) > 0:
+            detection_scale = scale
+            break
 
     if len(detections) == 0:
         return []
 
-    height, width = frame_rgb.shape[:2]
     faces = sorted(detections, key=lambda box: int(box[2]) * int(box[3]), reverse=True)
     crops: list[Image.Image] = []
 
-    for x, y, face_width, face_height in faces[:MAX_FACES_PER_FRAME]:
-        margin_x = int(face_width * 0.3)
-        margin_y = int(face_height * 0.3)
-        x1 = max(0, int(x) - margin_x)
-        y1 = max(0, int(y) - margin_y)
-        x2 = min(width, int(x + face_width) + margin_x)
-        y2 = min(height, int(y + face_height) + margin_y)
-        crop = frame_rgb[y1:y2, x1:x2]
-        if crop.size:
-            crops.append(Image.fromarray(crop).convert("RGB"))
+    for face in faces[:MAX_FACES_PER_FRAME]:
+        x, y, face_width, face_height = face
+        box = (
+            int(x / detection_scale),
+            int(y / detection_scale),
+            int(face_width / detection_scale),
+            int(face_height / detection_scale),
+        )
+        crop = _crop_to_image(frame_rgb, box)
+        if crop is not None:
+            crops.append(crop)
 
     return crops
+
+
+def _crop_faces(frame_rgb: np.ndarray, face_cascade: cv2.CascadeClassifier) -> tuple[list[Image.Image], str]:
+    crops = _crop_faces_with_haar(frame_rgb, face_cascade)
+    if crops:
+        return crops, "opencv-haar"
+
+    return [], "none"
 
 
 def _preprocess_face(image: Image.Image) -> torch.Tensor:
     transform = transforms.Compose([
         transforms.Resize((299, 299)),
         transforms.ToTensor(),
-        transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
+        transforms.Normalize(mean=[0.5, 0.5, 0.5], std=[0.5, 0.5, 0.5]),
     ])
     return transform(image).unsqueeze(0)
 
 
 def _fake_probability(logits: torch.Tensor) -> float:
     if logits.ndim == 2 and logits.shape[1] == 2:
-        return float(torch.softmax(logits, dim=1)[0, 1].item())
+        return float(torch.softmax(logits, dim=1)[0, FAKE_CLASS_INDEX].item())
 
     return float(torch.sigmoid(logits).reshape(-1)[0].item())
+
+
+def _class_probabilities(logits: torch.Tensor) -> dict[str, float]:
+    if logits.ndim == 2 and logits.shape[1] == 2:
+        probabilities = torch.softmax(logits, dim=1)[0]
+        return {
+            "real": float(probabilities[REAL_CLASS_INDEX].item()),
+            "fake": float(probabilities[FAKE_CLASS_INDEX].item()),
+        }
+
+    fake = float(torch.sigmoid(logits).reshape(-1)[0].item())
+    return {"real": 1.0 - fake, "fake": fake}
 
 
 def _angle(a, b, c) -> float:
@@ -248,7 +390,7 @@ def _count_reps(values: list[float], threshold: float) -> int:
 
 
 def _analyze_pose_with_mediapipe(frames: list[np.ndarray], sport: str) -> dict:
-    if mp is None:
+    if mp is None or not hasattr(mp, "solutions"):
         return _analyze_motion_fallback(frames, sport, "opencv-motion-fallback-v1")
 
     pose = mp.solutions.pose.Pose(
@@ -433,33 +575,82 @@ async def analyze_video(file: UploadFile = File(...)):
         face_cascade = app.state.face_cascade
         face_crops: list[Image.Image] = []
         frames_with_faces = 0
+        detector_counts = {"opencv-haar": 0}
         for frame in frames:
-            crops = _crop_faces(frame, face_cascade)
+            crops, detector_name = _crop_faces(frame, face_cascade)
             if crops:
                 frames_with_faces += 1
                 face_crops.extend(crops)
+                detector_counts[detector_name] += 1
 
         if not face_crops:
+            logger.info(
+                "FF++ analyze sampled_frames=%s frames_with_faces=0 faces_analyzed=0 detector=none",
+                len(frames),
+            )
             raise HTTPException(status_code=400, detail="No faces were detected in the uploaded video")
 
         model = app.state.model
         scores = []
+        diagnostic_faces = []
+        diagnostic_logits = []
         with torch.no_grad():
             for face in face_crops:
                 tensor = _preprocess_face(face).to(DEVICE)
                 logits = model(tensor)
                 scores.append(_fake_probability(logits))
+                if len(diagnostic_logits) < 5:
+                    diagnostic_logits.append(logits.detach().cpu().reshape(-1).tolist())
+                if len(diagnostic_faces) < 5:
+                    diagnostic_faces.append({
+                        "logits": logits.detach().cpu().reshape(-1).tolist(),
+                        "probabilities": _class_probabilities(logits),
+                    })
 
-        average_score = float(np.mean(scores))
-        prediction = "fake" if average_score >= THRESHOLD else "genuine"
-        confidence = round(max(average_score, 1.0 - average_score), 4)
+        print("=== FFPP_DIAGNOSTIC START ===", flush=True)
+        print(f"faces_count={len(scores)}", flush=True)
+
+        if scores:
+            print(f"score_min={min(scores):.6f}", flush=True)
+            print(f"score_max={max(scores):.6f}", flush=True)
+            print(f"score_mean={sum(scores)/len(scores):.6f}", flush=True)
+            print(f"first_scores={[round(float(x), 6) for x in scores[:10]]}", flush=True)
+
+        if diagnostic_logits:
+            print(f"first_logits={diagnostic_logits[:5]}", flush=True)
+
+        print("=== FFPP_DIAGNOSTIC END ===", flush=True)
+
+        detector_summary = ",".join(
+            f"{detector}:{count}" for detector, count in detector_counts.items() if count > 0
+        )
+        logger.info(
+            "FF++ analyze sampled_frames=%s frames_with_faces=%s faces_analyzed=%s detector=%s xception_inference=true",
+            len(frames),
+            frames_with_faces,
+            len(face_crops),
+            detector_summary or "none",
+        )
+
+        video_score = float(np.median(scores))
+        logger.info(
+            "FFPP_DIAGNOSTIC preprocessing=%s class_mapping=real:%s,fake:%s first_5_faces=%s "
+            "aggregation=median final_aggregation_value=%s",
+            PREPROCESSING_DESCRIPTION,
+            REAL_CLASS_INDEX,
+            FAKE_CLASS_INDEX,
+            diagnostic_faces,
+            video_score,
+        )
+        prediction = "fake" if video_score >= THRESHOLD else "genuine"
+        confidence = round(max(video_score, 1.0 - video_score), 4)
 
         return {
             "allowed": prediction == "genuine",
             "classification": "AI-generated" if prediction == "fake" else "Real",
             "prediction": prediction,
             "confidenceScore": confidence,
-            "score": round(average_score, 4),
+            "score": round(video_score, 4),
             "provider": "faceforensics-ffpp-c23",
             "modelVersion": MODEL_PATH.name,
             "framesAnalyzed": len(frames),

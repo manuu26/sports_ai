@@ -37,6 +37,7 @@ interface Video {
     poseAnalysis?: {
       repsDetected?: number;
       poseFramesAnalyzed?: number;
+      modelVersion?: string;
       keyFindings?: string[];
     };
   };
@@ -150,7 +151,11 @@ export default function Dashboard() {
           setRanking(null);
         }
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Failed to load dashboard');
+        if (err instanceof TypeError && err.message.toLowerCase().includes('fetch')) {
+          setError(`Could not connect to the API at ${API_BASE}. Start the backend server and try again.`);
+        } else {
+          setError(err instanceof Error ? err.message : 'Failed to load dashboard');
+        }
       } finally {
         setLoading(false);
       }
@@ -338,12 +343,26 @@ export default function Dashboard() {
                           <div className="flex items-center justify-between gap-4">
                             <div>
                               <p className="font-medium text-slate-900">{video.title}</p>
-                              <p className="text-sm text-slate-600">{video.sport} - {video.aiAnalysis?.poseAnalysis?.repsDetected ?? 0} reps detected</p>
+                              <p className="text-sm text-slate-600">
+                                {video.sport}
+                                {video.aiAnalysis?.poseAnalysis?.repsDetected !== undefined
+                                  ? ` · ${video.aiAnalysis.poseAnalysis.repsDetected} repetitions detected`
+                                  : ''}
+                              </p>
                             </div>
                             <span className="rounded-full bg-blue-50 px-3 py-1 text-sm font-semibold text-blue-700">{video.aiAnalysis?.score !== undefined ? `${video.aiAnalysis.score}/100` : video.analysisStatus || 'pending'}</span>
                           </div>
                           {video.aiAnalysis?.poseAnalysis?.keyFindings?.[0] && (
                             <p className="mt-2 text-sm text-slate-600">{video.aiAnalysis.poseAnalysis.keyFindings[0]}</p>
+                          )}
+                          {video.aiAnalysis?.poseAnalysis?.modelVersion && (
+                            <p className="mt-2 text-xs font-medium text-blue-700">
+                              {video.aiAnalysis.poseAnalysis.modelVersion.toLowerCase().includes('fallback') || video.aiAnalysis.poseAnalysis.modelVersion.toLowerCase().includes('opencv')
+                                ? 'Motion-based fallback analysis'
+                                : video.aiAnalysis.poseAnalysis.modelVersion.toLowerCase().includes('pose') || video.aiAnalysis.poseAnalysis.modelVersion.toLowerCase().includes('mediapipe')
+                                  ? 'Pose-based analysis'
+                                  : `Analysis model: ${video.aiAnalysis.poseAnalysis.modelVersion}`}
+                            </p>
                           )}
                         </div>
                       ))

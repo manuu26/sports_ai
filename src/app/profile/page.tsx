@@ -574,8 +574,8 @@ export default function ProfilePage() {
                           <p className="mt-2 text-sm text-gray-600">{video.description}</p>
                         ) : null}
                         {video.videoUrl ? (
-                          <div className="mt-3 rounded-2xl border border-gray-200 bg-black p-2">
-                            <video controls playsInline preload="metadata" className="w-full rounded-md" src={resolveMediaUrl(video.videoUrl)} />
+                          <div className="mt-3 aspect-video w-full max-w-[1280px] overflow-hidden rounded-2xl border border-gray-200 bg-black">
+                            <video controls playsInline preload="metadata" className="h-full w-full object-contain" src={resolveMediaUrl(video.videoUrl)} />
                           </div>
                         ) : null}
                         <div className="mt-3 flex items-center gap-3 text-sm text-gray-600">

@@ -8,6 +8,7 @@ FastAPI service for video deepfake detection with the pretrained FaceForensics++
 - PyTorch
 - FastAPI
 - OpenCV
+- MediaPipe
 
 ## Install
 
@@ -29,4 +30,4 @@ FFPP_MODEL_PATH=C:/Users/LENOVO/Downloads/ffpp_c23.pth
 FFPP_THRESHOLD=0.5
 ```
 
-The service samples video frames, detects faces with OpenCV, runs the FF++ Xception model on each face crop, averages fake probabilities, and returns Real or AI-generated with a confidence score.
+The service samples video frames, detects faces with MediaPipe Face Detection first and OpenCV Haar Cascade as a fallback, runs the FF++ Xception model on each face crop, averages fake probabilities, and returns Real or AI-generated with a confidence score.

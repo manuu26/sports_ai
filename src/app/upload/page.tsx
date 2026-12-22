@@ -1,6 +1,6 @@
 'use client';
 
-import { ChangeEvent, FormEvent, useEffect, useMemo, useState } from 'react';
+import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -75,6 +75,45 @@ interface SportsAnalysisResult {
 }
 
 type UploadStage = 'idle' | 'uploading' | 'scanning' | 'analyzing' | 'complete' | 'blocked' | 'error';
+type AuthenticityDisplay = {
+  tone: 'success' | 'warning' | 'danger' | 'neutral';
+  label: string;
+};
+
+const getAuthenticityDisplay = (moderation: ModerationResult | null): AuthenticityDisplay | null => {
+  if (!moderation) return null;
+
+  const classification = moderation.classification;
+  const prediction = moderation.prediction;
+  const decision = moderation.decision?.toLowerCase() || '';
+  const status = moderation.status?.toLowerCase() || '';
+
+  if (classification === 'AI-generated' || prediction === 'fake') {
+    return {
+      tone: 'danger',
+      label: 'Authenticity result: Flagged for review',
+    };
+  }
+
+  if (decision.includes('review') || status.includes('review')) {
+    return {
+      tone: 'warning',
+      label: 'Authenticity result: Flagged for review',
+    };
+  }
+
+  if (classification === 'Real' || prediction === 'genuine' || decision === 'approved' || status === 'passed') {
+    return {
+      tone: 'success',
+      label: 'Authenticity result: Real/Authentic',
+    };
+  }
+
+  return {
+    tone: 'neutral',
+    label: 'Authenticity result: Verification complete',
+  };
+};
 
 export default function UploadPage() {
   const router = useRouter();
@@ -87,12 +126,15 @@ export default function UploadPage() {
   const [file, setFile] = useState<File | null>(null);
   const [isOriginalContent, setIsOriginalContent] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const submissionLock = useRef(false);
   const [stage, setStage] = useState<UploadStage>('idle');
   const [uploadProgress, setUploadProgress] = useState(0);
   const [moderationResult, setModerationResult] = useState<ModerationResult | null>(null);
   const [analysisResult, setAnalysisResult] = useState<SportsAnalysisResult | null>(null);
+  const [uploadedVideo, setUploadedVideo] = useState<{ title: string; sport: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  const [fileInputKey, setFileInputKey] = useState(0);
 
   const fileSummary = useMemo(() => {
     if (!file) return 'MP4, MOV, or AVI up to 100MB and 2 minutes';
@@ -167,6 +209,8 @@ export default function UploadPage() {
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (submissionLock.current || submitting) return;
+
     setError(null);
     setSuccess(null);
     setModerationResult(null);
@@ -205,6 +249,7 @@ export default function UploadPage() {
       return;
     }
 
+    submissionLock.current = true;
     setSubmitting(true);
     setStage('uploading');
 
@@ -252,7 +297,7 @@ export default function UploadPage() {
             parsed = { message: xhr.responseText };
           }
 
-          if (xhr.status >= 200 && xhr.status < 300) {
+          if (xhr.status >= 200 && xhr.status < 300 && parsed.success === true) {
             resolve(parsed);
             return;
           }
@@ -271,8 +316,9 @@ export default function UploadPage() {
       setStage('analyzing');
       setModerationResult(data.moderation || null);
       setAnalysisResult(data.analysis || null);
+      setUploadedVideo({ title: title.trim(), sport });
       setStage('complete');
-      setSuccess('Video uploaded successfully. Authenticity scan and sports analysis are complete.');
+      setSuccess('Your sports video has been uploaded successfully.');
       notifyVideosUpdated();
       setTitle('');
       setDescription('');
@@ -281,7 +327,7 @@ export default function UploadPage() {
       setTags('');
       setFile(null);
       setIsOriginalContent(false);
-      event.currentTarget.reset();
+      setFileInputKey((currentKey) => currentKey + 1);
     } catch (err) {
       const uploadError = err as Error & {
         payload?: { moderation?: ModerationResult; analysis?: SportsAnalysisResult };
@@ -295,6 +341,7 @@ export default function UploadPage() {
           'Video upload failed. Try a clear, original clip with the athlete face visible.'
       );
     } finally {
+      submissionLock.current = false;
       setSubmitting(false);
     }
   };
@@ -310,12 +357,18 @@ export default function UploadPage() {
     progressSteps.findIndex((step) => step.key === stage)
   );
 
-  const classification = moderationResult?.classification ||
-    (moderationResult?.prediction === 'fake' ? 'AI-generated' : moderationResult ? 'Real' : undefined);
   const confidencePercent =
     moderationResult?.confidenceScore !== undefined
       ? `${Math.round(moderationResult.confidenceScore * 100)}%`
       : 'Pending';
+  const authenticityDisplay = getAuthenticityDisplay(moderationResult);
+  const moderationResultLabel = authenticityDisplay?.label.replace('Authenticity result: ', '') || 'Verification complete';
+  const authenticityBadgeClasses = {
+    success: 'border-green-200 bg-green-50 text-green-800',
+    warning: 'border-amber-200 bg-amber-50 text-amber-800',
+    danger: 'border-red-200 bg-red-50 text-red-800',
+    neutral: 'border-slate-200 bg-slate-50 text-slate-700',
+  };
 
   if (authLoading || !isAuthenticated) {
     return (
@@ -349,6 +402,97 @@ export default function UploadPage() {
       </section>
 
       <section className="mx-auto max-w-5xl">
+        {success && stage === 'complete' ? (
+          <div className="soft-card mx-auto max-w-3xl p-6 text-center sm:p-10">
+            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-green-100">
+              <CheckCircle2 className="h-10 w-10 text-green-600" />
+            </div>
+            <h2 className="mt-5 text-2xl font-semibold text-slate-900 sm:text-3xl">
+              Video Uploaded Successfully!
+            </h2>
+            <p className="mx-auto mt-3 max-w-2xl text-base leading-7 text-slate-600">
+              Your sports video has been uploaded successfully.
+            </p>
+            {authenticityDisplay && (
+              <div
+                className={`mx-auto mt-5 inline-flex max-w-full items-center justify-center rounded-full border px-4 py-2 text-sm font-semibold ${authenticityBadgeClasses[authenticityDisplay.tone]}`}
+              >
+                {authenticityDisplay.label}
+              </div>
+            )}
+            <div className="mx-auto mt-6 max-w-2xl rounded-3xl border border-slate-200 bg-slate-50 p-5 text-left sm:p-7">
+              <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
+                {analysisResult?.score !== undefined ? (
+                  <div className="flex h-32 w-32 shrink-0 flex-col items-center justify-center self-center rounded-full border-8 border-blue-100 bg-white shadow-sm sm:self-auto">
+                    <span className="text-4xl font-bold tracking-tight text-slate-900">{analysisResult.score}</span>
+                    <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">/ 100</span>
+                  </div>
+                ) : (
+                  <div className="flex h-16 w-16 shrink-0 items-center justify-center self-center rounded-2xl bg-amber-100 sm:self-auto">
+                    <AlertCircle className="h-8 w-8 text-amber-700" />
+                  </div>
+                )}
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-semibold uppercase tracking-[0.16em] text-blue-700">Sports performance</p>
+                  <h3 className="mt-1 break-words text-xl font-semibold text-slate-900">
+                    {uploadedVideo?.title || 'Uploaded video'}
+                  </h3>
+                  {uploadedVideo?.sport && <p className="mt-1 text-sm text-slate-600">{uploadedVideo.sport}</p>}
+                  {analysisResult?.score !== undefined ? (
+                    <>
+                      <p className="mt-3 text-sm font-medium text-slate-800">Overall performance score</p>
+                      {analysisResult.feedback && <p className="mt-2 text-sm leading-6 text-slate-600">{analysisResult.feedback}</p>}
+                    </>
+                  ) : (
+                    <p className="mt-3 text-sm leading-6 text-amber-900">
+                      Sports analysis did not return a score. Your video upload completed, but a performance result is unavailable.
+                    </p>
+                  )}
+                  {analysisResult && (
+                    <div className="mt-4 flex flex-wrap gap-2">
+                      {analysisResult.poseAnalysis?.repsDetected !== undefined && (
+                        <span className="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700">
+                          {analysisResult.poseAnalysis.repsDetected} repetitions detected
+                        </span>
+                      )}
+                      {analysisResult.poseAnalysis?.poseFramesAnalyzed !== undefined && (
+                        <span className="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700">
+                          {analysisResult.poseAnalysis.poseFramesAnalyzed} pose frames
+                        </span>
+                      )}
+                      {analysisResult.poseAnalysis?.modelVersion && (
+                        <span className="rounded-full border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-800">
+                          {analysisResult.poseAnalysis.modelVersion.toLowerCase().includes('fallback') || analysisResult.poseAnalysis.modelVersion.toLowerCase().includes('opencv')
+                            ? 'Motion-based fallback analysis'
+                            : analysisResult.poseAnalysis.modelVersion.toLowerCase().includes('pose') || analysisResult.poseAnalysis.modelVersion.toLowerCase().includes('mediapipe')
+                              ? 'Pose-based analysis'
+                              : `Analysis model: ${analysisResult.poseAnalysis.modelVersion}`}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                  {analysisResult?.poseAnalysis?.keyFindings?.length ? (
+                    <ul className="mt-4 space-y-1 text-sm text-slate-600">
+                      {analysisResult.poseAnalysis.keyFindings.map((finding, index) => <li key={`${finding}-${index}`}>• {finding}</li>)}
+                    </ul>
+                  ) : null}
+                  {analysisResult?.recommendations?.length ? (
+                    <ul className="mt-3 space-y-1 text-sm text-slate-600">
+                      {analysisResult.recommendations.map((recommendation, index) => <li key={`${recommendation}-${index}`}>• {recommendation}</li>)}
+                    </ul>
+                  ) : null}
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => router.push('/dashboard')}
+              className="mt-6 inline-flex items-center justify-center rounded-full bg-blue-600 px-6 py-3 text-sm font-semibold text-white transition hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2"
+            >
+              Exit
+            </button>
+          </div>
+        ) : (
         <form onSubmit={handleSubmit} className="grid grid-cols-1 gap-8 lg:grid-cols-[1fr_320px]">
           <div className="soft-card space-y-6 p-6 sm:p-8">
             {error && (
@@ -408,14 +552,16 @@ export default function UploadPage() {
               <div className="rounded-lg border border-gray-200 bg-white p-4">
                 <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                   <div className="flex items-center gap-3">
-                    {classification === 'AI-generated' ? (
+                    {authenticityDisplay?.tone === 'danger' ? (
                       <XCircle className="w-8 h-8 text-red-600" />
+                    ) : authenticityDisplay?.tone === 'warning' ? (
+                      <AlertCircle className="w-8 h-8 text-amber-600" />
                     ) : (
                       <CheckCircle2 className="w-8 h-8 text-green-600" />
                     )}
                     <div>
                       <h2 className="font-semibold text-gray-900">
-                        Result: {classification || 'Pending'}
+                        Result: {moderationResultLabel}
                       </h2>
                       <p className="text-sm text-gray-600">
                         Confidence {confidencePercent} with {moderationResult.framesAnalyzed ?? 0} frames and{' '}
@@ -460,6 +606,7 @@ export default function UploadPage() {
                 <span className="font-medium text-gray-900">{file ? 'Selected file' : 'Choose file'}</span>
                 <span className="mt-1 text-sm text-gray-600 break-all">{fileSummary}</span>
                 <input
+                  key={fileInputKey}
                   type="file"
                   name="video"
                   accept="video/mp4,video/quicktime,video/x-msvideo,.mp4,.mov,.avi"
@@ -594,6 +741,7 @@ export default function UploadPage() {
             </ul>
           </aside>
         </form>
+        )}
       </section>
     </main>
   );

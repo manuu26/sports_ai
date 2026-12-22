@@ -318,7 +318,9 @@ export default function Community() {
                         {video.description ? <p className="mt-1 text-sm leading-7 text-slate-600">{video.description}</p> : null}
                       </div>
 
-                      <video controls playsInline preload="metadata" className="w-full rounded-2xl border border-slate-200 bg-black" src={resolveMediaUrl(video.videoUrl)} />
+                      <div className="aspect-video w-full max-w-[1280px] overflow-hidden rounded-2xl border border-slate-200 bg-black">
+                        <video controls playsInline preload="metadata" className="h-full w-full object-contain" src={resolveMediaUrl(video.videoUrl)} />
+                      </div>
 
                       <div className="flex flex-wrap items-center gap-3 pt-1">
                         <button
